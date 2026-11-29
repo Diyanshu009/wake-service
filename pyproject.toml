@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wake-service"
+version = "0.1.0"
+description = "HTTP API for wake's static test selection, packaged for containers and Cloud Run"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Diyanshu Goli" }]
+dependencies = ["wake-tia @ git+https://github.com/Diyanshu009/wake@main", "pytest>=7"]
+
+[project.scripts]
+wake-service = "wake_service.server:main"
+
+[tool.setuptools]
+packages = ["wake_service"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["fixture_demo"]
