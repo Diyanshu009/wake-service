@@ -1,6 +1,6 @@
 """JSON-over-HTTP front end. Standard library only (http.server), one thread per request.
 
-    GET  /healthz     liveness check
+    GET  /health      liveness check (also /healthz; Cloud Run reserves paths ending in "z")
     POST /v1/select   {"repo", "base", "head", "package"} -> tests the change can reach
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ def make_handler(service: Service):
 
         def do_GET(self):
             t0 = time.perf_counter()
-            if self.path == "/healthz":
+            if self.path in ("/health", "/healthz"):
                 status, payload = 200, {"status": "ok", "version": __version__}
             else:
                 status, payload = 404, {"error": "not found"}

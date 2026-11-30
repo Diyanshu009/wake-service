@@ -63,7 +63,8 @@ def call(url, body=None, content_type="application/json"):
 
 
 def test_health(server):
-    assert call(server + "/healthz") == (200, {"status": "ok", "version": "0.1.0"})
+    for path in ("/health", "/healthz"):
+        assert call(server + path) == (200, {"status": "ok", "version": "0.1.0"})
 
 
 def test_function_change_selects_only_reaching_tests(server, repo):

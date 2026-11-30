@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/Diyanshu009/wake-service/actions/workflows/ci.yml/badge.svg)](https://github.com/Diyanshu009/wake-service/actions/workflows/ci.yml)
 
-An HTTP API around [wake](https://github.com/Diyanshu009/wake), my static test selector for Python. Send it a repository and two commits; it returns the pytest tests that the change can reach. Packaged as a container and deployable to Google Cloud Run.
+An HTTP API around [wake](https://github.com/Diyanshu009/wake), my static test selector for Python. Send it a repository and two commits; it returns the pytest tests that the change can reach. Packaged as a container and deployed on Google Cloud Run: `https://wake-service-312603229389.us-central1.run.app` (try `/health`).
 
 ```console
 $ curl -s -X POST localhost:8080/v1/select -H 'Content-Type: application/json' -d '{
@@ -38,7 +38,7 @@ flowchart LR
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/healthz` | none | `{"status": "ok", "version": "0.1.0"}` |
+| GET | `/health` | none | `{"status": "ok", "version": "0.1.0"}` (`/healthz` also works locally; Cloud Run reserves paths ending in `z`) |
 | POST | `/v1/select` | `repo`, `base`, `head`, `package` | selected tests, changed definitions, timing, cache hit or miss |
 
 `base` and `head` must be commit SHAs, `package` a relative path to the package directory inside the repository, and `repo` one of the URLs in `ALLOWED_REPOS`.
@@ -49,20 +49,19 @@ flowchart LR
 | 403 | repository not on the allowlist |
 | 413 | body over 16 KiB |
 | 415 | Content-Type is not `application/json` |
-| 422 | git could not fetch the commits, or the package directory does not exist |
+| 422 | git could not fetch the commits, the package directory does not exist, or pytest collected no tests |
 | 504 | git timed out |
 
 ## Measurements
 
-One local run on networkx (2 vCPU container, Python 3.13), not a benchmark:
+Same request (networkx's kosaraju fix, PR #9021), not a benchmark:
 
-| request | tests selected | time |
-|---|---:|---:|
-| kosaraju fix, first request (fetch + analysis) | 4 of 10,275 | 19.3 s |
-| same commit range again (cached analysis) | 4 of 10,275 | 0.8 s |
-| double-edge-swap fix (#8993), which also changed a test module's imports | 10,260 of 10,260 (module-level change) | 19.5 s |
+| where | tests selected | first request (fetch + analysis) | repeat (cached) |
+|---|---:|---:|---:|
+| local, 2 vCPU, Python 3.13, networkx's optional deps installed | 4 of 10,275 | 19.3 s | 0.8 s |
+| Cloud Run, 2 vCPU / 2 GiB, Python 3.12, no optional deps | 4 of 9,248 | 39.0 s | 1.4 s |
 
-Peak memory for one networkx analysis was about 285 MB. The third row shows the conservative rule at work: the commit edited module-level code in a test file, so the service selected everything instead of guessing.
+The Cloud Run image collects fewer tests because tests that need numpy or scipy are skipped when those aren't installed. Peak memory for one networkx analysis was about 285 MB locally. A second commit (#8993) also edited module-level code in a test file, so the service selected every test rather than guessing.
 
 ## Security model
 
@@ -96,9 +95,11 @@ PROJECT=your-project-id ./deploy/cloudrun.sh
 python -m pytest -q
 ```
 
-The tests build a real git repository with three commits (a base, a change inside one function, and a module-level change), start the server on a free port and send real HTTP requests. They cover selection through a dispatch table, the cache, the select-all rule and each error status. CI runs them on Python 3.12 and 3.13, then builds the Docker image and checks `/healthz` on the running container.
+The tests build a real git repository with three commits (a base, a change inside one function, and a module-level change), start the server on a free port and send real HTTP requests. They cover selection through a dispatch table, the cache, the select-all rule and each error status. CI runs them on Python 3.12 and 3.13, then builds the Docker image and checks `/health` on the running container.
 
 ## Limitations
+
+- Collecting tests imports the repository's test modules, so the image must contain their dependencies. The default image installs networkx (its conftest requires it); set the `TARGET_PACKAGES` build argument for other repositories. If nothing is collected, the API returns 422 with pytest's last lines instead of an empty selection.
 
 - Analyses are cached in memory, so they are lost when an instance restarts, and each Cloud Run instance has its own cache.
 - A cold request on a large repository takes about 20 seconds, done inside the request. A queue with background workers would suit heavier use.
