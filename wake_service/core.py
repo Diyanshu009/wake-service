@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -16,7 +17,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 
 from wake.analyze import ALL, Project
-from wake.cli import changed_defs, changed_lines, collect_items
+from wake.cli import changed_defs, changed_lines
 from wake.select import Selector
 
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
@@ -38,6 +39,27 @@ class Analysis:
     items: list[str]
     selector: Selector
     seconds: float
+
+
+def collect_items(pkg_dir: str, timeout: float = 300.0) -> list[str]:
+    """pytest node ids relative to the package's parent directory (the naming wake's analysis uses).
+
+    Collection imports the repository's test modules, so the environment needs whatever those
+    imports need. If nothing is collected, fail loudly instead of reporting "0 tests selected".
+    """
+    parent = os.path.dirname(os.path.abspath(pkg_dir))
+    try:
+        r = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
+                            f"--rootdir={parent}", os.path.basename(os.path.abspath(pkg_dir))],
+                           capture_output=True, text=True, cwd=parent, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        raise RequestError("test collection timed out", 504) from e
+    items = sorted(line for line in r.stdout.splitlines() if "::" in line)
+    if not items:
+        tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
+        raise RequestError("pytest collected no tests; the server's environment may be missing the "
+                           "repository's dependencies: " + " | ".join(t.strip()[:200] for t in tail), 422)
+    return items
 
 
 def _git(args: list[str], cwd: str, timeout: float) -> str:

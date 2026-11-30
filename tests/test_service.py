@@ -115,3 +115,25 @@ def test_rejects_wrong_content_type_and_unknown_paths(server):
 def test_rejects_large_and_malformed_bodies(server):
     assert call(server + "/v1/select", b"x" * 20000)[0] == 413
     assert call(server + "/v1/select", b"{not json")[0] == 400
+
+
+def test_reports_when_no_tests_can_be_collected(tmp_path):
+    """A package whose tests can't be collected must produce an error, not an empty selection."""
+    root = tmp_path / "r"
+    (root / "pkg" / "tests").mkdir(parents=True)
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "tests" / "__init__.py").write_text("")
+    (root / "pkg" / "tests" / "test_x.py").write_text("import not_installed_anywhere\n\ndef test_x():\n    pass\n")
+    git(root, "init", "-q", "-b", "main"); git(root, "add", "."); git(root, "commit", "-qm", "a")
+    base = git(root, "rev-parse", "HEAD")
+    (root / "pkg" / "__init__.py").write_text("X = 1\n"); git(root, "commit", "-qam", "b")
+    head = git(root, "rev-parse", "HEAD")
+    url = f"file://{root}"
+    srv = build_server(Service({url}), host="127.0.0.1", port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        code, out = call(f"http://127.0.0.1:{srv.server_address[1]}/v1/select",
+                         {"repo": url, "base": base, "head": head, "package": "pkg"})
+    finally:
+        srv.shutdown()
+    assert code == 422 and "collected no tests" in out["error"]

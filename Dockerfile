@@ -4,7 +4,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY wake_service ./wake_service
-RUN pip install --no-cache-dir --prefix=/install .
+# Test collection imports the analyzed repository's tests, so the image carries their dependencies.
+# networkx's conftest also checks that networkx is installed. Override for other allowlisted repos.
+ARG TARGET_PACKAGES="networkx"
+RUN pip install --no-cache-dir --prefix=/install . ${TARGET_PACKAGES}
 
 FROM python:3.12-slim
 # git is needed at runtime to fetch the repositories being analyzed.
